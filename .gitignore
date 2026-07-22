@@ -1,3 +1,15 @@
+# 이 프로젝트의 데이터/모델 산출물 (로컬 전용, 카메라로 직접 수집/학습해야 함)
+data/
+runs/
+# train_image.py 학습 결과물 (가중치 외에 args.yaml/그래프/샘플 이미지도 여기 쌓임)
+models/yolo/
+*.pkl
+*.pt
+hand_seal/hand_landmarker.task
+
+# macOS
+.DS_Store
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
