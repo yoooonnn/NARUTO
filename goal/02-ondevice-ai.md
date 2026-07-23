@@ -15,6 +15,8 @@ PC 웹캠 PoC를 **폰에 설치해서 돌아가는 앱**으로 만든다. 카�
 NARUTO 저장소의 인식 파이프라인을 모바일 온디바이스로 이식하라.
 goal 00 종합 보고서의 프레임워크 권고를 따르되, 권고가 없으면 즉시 중단하고 사용자에게
 Flutter / React Native / 네이티브 중 택1을 받은 뒤 재개하라.
+추가 후보: 브라우저 온디바이스 (MediaPipe JS + YOLO→ONNX, webapp.py의 웹앱 형태 유지 —
+설치 없는 배포, seal 이벤트 프로토콜 이미 존재). 스파이크 단계에서 Flutter와 나란히 비교하라.
 
 [단계 A — 모델 변환] (게이트: 정확도)
 1. models/yolo/train/weights/best.pt → 모바일 포맷(TFLite 또는 CoreML, 프레임워크 권고에
