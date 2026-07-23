@@ -1,21 +1,26 @@
 """goal 00b - PC 2인 LAN 대전. 각자 로컬에서 인을 인식하고, 이벤트(JSON)만 교환한다.
 호스트 권위: HP 계산은 호스트만 하고 state를 게스트에 보낸다.
 
-실행:  python battle.py host            (먼저 실행)
-       python battle.py join <호스트IP>
-키:    1/2/3 = 상대 표시 모드 (1=결과만, 2=상대 인 진행 표시, 3=진행 표시+술법 임박 예고)
-       n = 재대결(호스트만), ESC = 종료
+실행:  python battle.py host [--keys] [--cam N]            (먼저 실행)
+       python battle.py join <호스트IP> [--keys] [--cam N]
+
+PC 1대 검증(웹캠 1개): 터미널 2개에서
+       python battle.py host                      # 카메라 사용
+       python battle.py join 127.0.0.1 --keys     # 카메라 없이 키보드로 인 입력
+
+--keys 모드 인 입력: q=자 w=축 e=인 r=묘 t=진 y=사 u=오 i=미 o=신 p=유 a=술 s=해
+  (분신술 = i y e, 호화구 = y i o s u e)
+공통 키:  1/2/3 = 상대 표시 모드 (1=결과만, 2=상대 인 진행 표시, 3=진행 표시+술법 임박 예고)
+          n = 재대결(호스트만), ESC = 종료
 """
 import sys
 import time
 
 import cv2
-from ultralytics import YOLO
+import numpy as np
 
 from battle.net import host, join
 from battle.state import BattleState
-from hand_seal.hand_crop import HandCropper
-from hand_seal.pose import HandPoseDetector, hands_bbox
 from hand_seal.seals import DISPLAY_NAMES
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import AutoConfirmer
@@ -28,6 +33,8 @@ HOLD_SEC = 0.6
 IDLE_RESET_SEC = 3.0
 CAST_DISPLAY_SEC = 2.0
 MODE_NAMES = {1: "1: 결과만", 2: "2: 상대 진행 표시", 3: "3: 진행 표시 + 예고"}
+SEAL_KEYS = "qwertyuiopas"  # --keys 모드: 인덱스 0~11 인 입력
+KEY_TO_SEAL = {ord(c): i for i, c in enumerate(SEAL_KEYS)}
 
 
 def _short(i):
@@ -47,23 +54,40 @@ def _hp_bar(frame, x, y, w, hp, max_hp, color, label, font):
 
 
 def main():
-    if len(sys.argv) < 2 or sys.argv[1] not in ("host", "join") or (sys.argv[1] == "join" and len(sys.argv) < 3):
+    args = sys.argv[1:]
+    keys_mode = "--keys" in args
+    if keys_mode:
+        args.remove("--keys")
+    cam_index = 0
+    if "--cam" in args:
+        i = args.index("--cam")
+        cam_index = int(args[i + 1])
+        del args[i:i + 2]
+    if not args or args[0] not in ("host", "join") or (args[0] == "join" and len(args) < 2):
         print(__doc__)
         return
-    me = 0 if sys.argv[1] == "host" else 1
-    peer = host() if me == 0 else join(sys.argv[2])
+    me = 0 if args[0] == "host" else 1
+    peer = host() if me == 0 else join(args[1])
     op = 1 - me
 
-    image_clf = YOLO(IMAGE_MODEL_PATH)
-    detector = HandPoseDetector()
-    cropper = HandCropper()
+    if not keys_mode:
+        # 카메라 모드에서만 필요한 무거운 의존성 - keys 모드는 모델 없이도 돈다
+        from ultralytics import YOLO
+        from hand_seal.hand_crop import HandCropper
+        from hand_seal.pose import HandPoseDetector, hands_bbox
+        image_clf = YOLO(IMAGE_MODEL_PATH)
+        detector = HandPoseDetector()
+        cropper = HandCropper()
+        cap = cv2.VideoCapture(cam_index)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+    else:
+        cap = None
+
     font = load_font()
     state = BattleState()
     tracker = SealSequenceTracker()
     confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
-    cap = cv2.VideoCapture(0)
-    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
-    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 
     display_mode = 3  # 플레이테스트에서 1/2/3 바꿔가며 비교 (docs/fun-validation.md)
     opp_seq = []
@@ -76,22 +100,46 @@ def main():
         tracker.reset()
         peer.send({"type": "seal", "seq": [], "round": round_no})
 
-    try:
-        while cap.isOpened():
-            ok, frame = cap.read()
-            if not ok:
-                break
-            frame = cv2.flip(frame, 1)
-            clean_frame = frame.copy()  # collect.py와 같은 입력 분포 유지
-            h, w = frame.shape[:2]
-            result = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-            detector.draw(frame, result)
+    def _confirm_seal(label, now):
+        """인 하나 확정 (카메라 자동확정/키 입력 공용). 술법 완성 시 발동까지."""
+        nonlocal cast_msg, cast_until, last_confirm_at
+        tracker.update(label)
+        tracker.confirm()
+        last_confirm_at = now
+        peer.send({"type": "seal", "seq": tracker.sequence, "round": round_no})
+        jutsu_name = match(tracker.sequence, JUTSU)
+        if jutsu_name:
+            if me == 0:
+                state.apply_cast(0, jutsu_name)
+                peer.send({"type": "state", "hp": state.hp,
+                           "cast": {"player": 0, "jutsu": jutsu_name},
+                           "winner": state.winner, "round": round_no})
+            else:
+                peer.send({"type": "cast", "jutsu": jutsu_name, "round": round_no})
+            cast_msg, cast_until = f"내 발동: {jutsu_name}", now + CAST_DISPLAY_SEC
+            confirmer.block_reconfirm(now)
+            _reset_my_seq()
 
-            box = hands_bbox(result, w, h) or cropper.crop_box(clean_frame)
-            crop = clean_frame[box[1]:box[3], box[0]:box[2]] if box else clean_frame
-            r = image_clf.predict(crop, verbose=False)[0]
-            raw_label = int(r.names[r.probs.top1])
-            confidence = float(r.probs.top1conf)
+    try:
+        while True:
+            if keys_mode:
+                frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+                raw_text = "키 입력 모드"
+            else:
+                ok, frame = cap.read()
+                if not ok:
+                    break
+                frame = cv2.flip(frame, 1)
+                clean_frame = frame.copy()  # collect.py와 같은 입력 분포 유지
+                result = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                detector.draw(frame, result)
+                box = hands_bbox(result, frame.shape[1], frame.shape[0]) or cropper.crop_box(clean_frame)
+                crop = clean_frame[box[1]:box[3], box[0]:box[2]] if box else clean_frame
+                r = image_clf.predict(crop, verbose=False)[0]
+                raw_label = int(r.names[r.probs.top1])
+                confidence = float(r.probs.top1conf)
+                raw_text = f"{DISPLAY_NAMES[raw_label]} ({confidence:.2f})"
+            h, w = frame.shape[:2]
             now = time.time()
 
             # --- 수신 처리 (로컬 확정보다 먼저 - 동시 발동 시 먼저 도착한 입력 우선) ---
@@ -128,33 +176,19 @@ def main():
                 except (KeyError, TypeError, ValueError, IndexError):
                     continue  # 깨진/필드 빠진 메시지는 무시 - 루프를 죽이지 않는다
 
-            # --- 내 인 확정 / 술법 발동 ---
+            # --- 내 인 확정 / 술법 발동 (카메라 모드 자동확정, keys 모드는 키 핸들러에서) ---
             if state.winner is None and not disconnected:
-                confirmed = confirmer.update(raw_label, confidence, now)
-                if confirmed is not None:
-                    tracker.update(confirmed)
-                    tracker.confirm()
-                    last_confirm_at = now
-                    peer.send({"type": "seal", "seq": tracker.sequence, "round": round_no})
-                    jutsu_name = match(tracker.sequence, JUTSU)
-                    if jutsu_name:
-                        if me == 0:
-                            state.apply_cast(0, jutsu_name)
-                            peer.send({"type": "state", "hp": state.hp,
-                                       "cast": {"player": 0, "jutsu": jutsu_name},
-                                       "winner": state.winner, "round": round_no})
-                        else:
-                            peer.send({"type": "cast", "jutsu": jutsu_name, "round": round_no})
-                        cast_msg, cast_until = f"내 발동: {jutsu_name}", now + CAST_DISPLAY_SEC
-                        confirmer.block_reconfirm(now)
-                        _reset_my_seq()
+                if not keys_mode:
+                    confirmed = confirmer.update(raw_label, confidence, now)
+                    if confirmed is not None:
+                        _confirm_seal(confirmed, now)
                 if tracker.sequence and now - last_confirm_at >= IDLE_RESET_SEC:
                     _reset_my_seq()
 
             # --- 렌더 ---
             frame = _hp_bar(frame, 20, 46, 400, state.hp[me], state.max_hp, (0, 200, 0), "나", font)
             frame = _hp_bar(frame, w - 420, 46, 400, state.hp[op], state.max_hp, (0, 0, 220), "상대", font)
-            frame = put_text_kr(frame, f"{DISPLAY_NAMES[raw_label]} ({confidence:.2f})", (20, 84), font, (0, 255, 255))
+            frame = put_text_kr(frame, raw_text, (20, 84), font, (0, 255, 255))
             frame = put_text_kr(frame, "내 인: " + " > ".join(_short(i) for i in tracker.sequence),
                                 (20, 124), font, (255, 255, 0))
             if display_mode >= 2 and opp_seq:
@@ -170,9 +204,12 @@ def main():
                 text = "승리!" if state.winner == me else "패배..."
                 frame = put_text_kr(frame, text + "  (호스트가 n 누르면 재대결)",
                                     (w // 2 - 220, h // 2 - 30), font, (0, 215, 255))
+            if keys_mode:
+                legend = "  ".join(f"{c}={_short(i)}" for i, c in enumerate(SEAL_KEYS))
+                frame = put_text_kr(frame, legend, (20, h - 90), font, (180, 180, 180))
             frame = put_text_kr(frame, f"표시 모드 {MODE_NAMES[display_mode]}", (20, h - 50), font, (200, 200, 200))
 
-            cv2.imshow("battle", frame)
+            cv2.imshow(f"battle - {'host' if me == 0 else 'guest'}", frame)
             key = cv2.waitKey(1) & 0xFF
             if key == 27:  # ESC
                 break
@@ -185,9 +222,12 @@ def main():
                 opp_seq = []
                 cast_msg = ""
                 peer.send({"type": "restart", "round": round_no})
+            elif keys_mode and key in KEY_TO_SEAL and state.winner is None and not disconnected:
+                _confirm_seal(KEY_TO_SEAL[key], now)
     finally:
         peer.close()
-        cap.release()
+        if cap is not None:
+            cap.release()
         cv2.destroyAllWindows()
 
 
