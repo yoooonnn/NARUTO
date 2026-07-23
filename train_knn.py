@@ -70,8 +70,6 @@ def main():
         X, y = X[mask], y[mask]
         model_path = MODEL_BOTH_PATH
 
-    X, y = _cap_unknown(X, y)
-
     # 인 개수만큼의 고정된 손모양이라 통계적 일반화보다 최근접 이웃 매핑이 적은 데이터로도 충분함
     # n_neighbors는 가장 적은 클래스의 샘플 수를 넘을 수 없어 데이터 양에 맞춰 자동으로 정함
     count = min_class_count(y)
