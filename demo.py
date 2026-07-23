@@ -9,8 +9,9 @@ from effects.clone import apply_clone
 from effects.segment import YoloSegmenter
 from hand_seal.hand_crop import HandCropper
 from hand_seal.pose import HandPoseDetector, hands_bbox
-from hand_seal.seals import DISPLAY_NAMES, UNKNOWN_LABEL
+from hand_seal.seals import DISPLAY_NAMES
 from hand_seal.text import load_font, put_text_kr
+from jutsu.auto_confirm import AutoConfirmer
 from jutsu.jutsu_list import JUTSU
 from jutsu.tracker import SealSequenceTracker, match
 
@@ -38,8 +39,7 @@ def main():
 
     cast_message, cast_until = "", 0.0
     clone_until = 0.0
-    hold_label, hold_since = None, time.time()
-    confirmed_label = None  # 방금 확정(또는 리셋 직후 소비)한 라벨 - 같은 인 유지 중 중복 확정 방지
+    confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
     last_confirm_at = time.time()
 
     print(f"인을 {HOLD_SEC}초 이상 유지하면 자동으로 확정됩니다. "
@@ -60,18 +60,12 @@ def main():
             r = image_clf.predict(crop, verbose=False)[0]
             raw_label = int(r.names[r.probs.top1])
             confidence = float(r.probs.top1conf)
-            label = raw_label if raw_label != UNKNOWN_LABEL and confidence >= CONFIDENCE_THRESHOLD else None
 
             now = time.time()
-            if label != hold_label:
-                hold_label, hold_since = label, now
-
-            if label is None:
-                confirmed_label = None  # 인이 풀렸으니 다음에 같은 인이 와도 다시 확정 가능
-            elif label != confirmed_label and now - hold_since >= HOLD_SEC:
-                tracker.update(label)
+            confirmed = confirmer.update(raw_label, confidence, now)
+            if confirmed is not None:
+                tracker.update(confirmed)
                 tracker.confirm()
-                confirmed_label = label
                 last_confirm_at = now
 
                 jutsu_name = match(tracker.sequence, JUTSU)
@@ -80,7 +74,7 @@ def main():
                     if jutsu_name == CLONE_JUTSU_NAME:
                         clone_until = now + CLONE_DISPLAY_SEC
                     tracker.reset()
-                    confirmed_label, hold_since = label, now  # 같은 포즈를 계속 들고 있어도 바로 재확정되지 않게
+                    confirmer.block_reconfirm(now)  # 같은 포즈를 계속 들고 있어도 바로 재확정되지 않게
 
             if tracker.sequence and now - last_confirm_at >= IDLE_RESET_SEC:
                 tracker.reset()
