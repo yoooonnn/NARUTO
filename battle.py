@@ -2,7 +2,7 @@
 호스트 권위: HP 계산은 호스트만 하고 state를 게스트에 보낸다.
 
 실행:  python battle.py host [--keys] [--cam N]            (먼저 실행)
-       python battle.py join <호스트IP> [--keys] [--cam N]
+       python battle.py join <호스트IP[:포트]> [--keys] [--cam N]
 
 PC 1대 검증(웹캠 1개): 터미널 2개에서
        python battle.py host                      # 카메라 사용
@@ -67,7 +67,12 @@ def main():
         print(__doc__)
         return
     me = 0 if args[0] == "host" else 1
-    peer = host() if me == 0 else join(args[1])
+    if me == 0:
+        peer = host()
+    else:
+        # "IP" 또는 "IP:포트" (ngrok 등 터널은 포트가 매번 다름)
+        addr, _, port = args[1].partition(":")
+        peer = join(addr, int(port) if port else 7777)
     op = 1 - me
 
     if not keys_mode:
