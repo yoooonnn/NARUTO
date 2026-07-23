@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>NARUTO 인술 대전</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #111; color: #eee; font-family: sans-serif; padding: 8px; max-width: 720px; margin: 0 auto; }
+  h3 { margin: 4px 0; font-size: 15px; color: #aaa; }
+  .bars { display: flex; gap: 8px; margin: 6px 0; }
+  .bar { flex: 1; }
+  .bar .track { background: #333; border-radius: 4px; height: 20px; overflow: hidden; }
+  .bar .fill { height: 100%; transition: width .2s; }
+  #myFill { background: #2c2; } #opFill { background: #d33; }
+  .bar .txt { font-size: 13px; margin-bottom: 2px; }
+  #videoWrap { position: relative; }
+  video { width: 100%; border-radius: 8px; transform: scaleX(-1); background: #000; }
+  #overlay { position: absolute; left: 8px; top: 8px; font-size: 14px; text-shadow: 0 0 4px #000; }
+  #castMsg { color: #f55; font-weight: bold; font-size: 18px; min-height: 24px; }
+  #winMsg { font-size: 28px; font-weight: bold; color: gold; text-align: center; min-height: 34px; }
+  #imminent { color: #f33; font-weight: bold; min-height: 20px; }
+  .seq { font-size: 16px; min-height: 22px; }
+  .row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  button { background: #333; color: #eee; border: 1px solid #555; border-radius: 6px; padding: 10px 12px; font-size: 15px; }
+  button:active { background: #555; }
+  #sealPad { display: none; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  #sealPad.show { display: grid; }
+  #status { color: #888; font-size: 13px; margin-top: 6px; min-height: 18px; }
+</style>
+</head>
+<body>
+  <div class="bars">
+    <div class="bar"><div class="txt">나 <span id="myHp">100</span></div><div class="track"><div id="myFill" class="fill" style="width:100%"></div></div></div>
+    <div class="bar"><div class="txt">상대 <span id="opHp">100</span></div><div class="track"><div id="opFill" class="fill" style="width:100%"></div></div></div>
+  </div>
+  <div id="winMsg"></div>
+  <div id="castMsg"></div>
+  <div id="videoWrap">
+    <video id="video" autoplay playsinline muted></video>
+    <div id="overlay"></div>
+  </div>
+  <div class="seq">내 인: <span id="mySeq"></span></div>
+  <div class="seq" id="oppRow">상대 인: <span id="opSeq"></span></div>
+  <div id="imminent"></div>
+  <div class="row">
+    <button id="btnPad">인 버튼 입력</button>
+    <button id="btnMode">표시: 3 (진행+예고)</button>
+    <button id="btnRestart">재대결 (P0만)</button>
+  </div>
+  <div id="sealPad"></div>
+  <div id="status">접속 중...</div>
+  <canvas id="canvas" width="480" height="360" style="display:none"></canvas>
+
+<script>
+const SEALS = ["자","축","인","묘","진","사","오","미","신","유","술","해"];
+const KEYS = "qwertyuiopas";  // PC 키보드 폴백 (battle.py --keys와 동일)
+const $ = id => document.getElementById(id);
+let mode = 3, you = null;
+
+const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+ws.onclose = () => $("status").textContent = "서버 연결 끊김 - 새로고침하세요";
+ws.onmessage = e => {
+  const s = JSON.parse(e.data);
+  if (s.type === "full") { $("status").textContent = "방이 가득 찼습니다 (2인 전용)"; return; }
+  if (s.type !== "state") return;
+  you = s.you;
+  $("myHp").textContent = s.hp[s.you]; $("opHp").textContent = s.hp[1 - s.you];
+  $("myFill").style.width = (100 * s.hp[s.you] / s.max_hp) + "%";
+  $("opFill").style.width = (100 * s.hp[1 - s.you] / s.max_hp) + "%";
+  $("overlay").textContent = s.label;
+  $("mySeq").textContent = s.my_seq.join(" > ");
+  $("oppRow").style.display = mode >= 2 ? "" : "none";
+  $("opSeq").textContent = s.opp_seq.join(" > ");
+  $("imminent").textContent = (mode === 3 && s.opp_imminent) ? "!! 상대 술법 임박 !!" : "";
+  $("castMsg").textContent = s.cast;
+  $("winMsg").textContent = s.winner === null ? "" : (s.winner === s.you ? "승리!" : "패배...");
+  $("status").textContent = "P" + s.you + (s.opponent_connected ? " - 상대 접속됨" : " - 상대 대기 중")
+    + (s.you === 0 ? " (재대결 권한 있음)" : "");
+};
+
+// 카메라: 실패하면 자동으로 인 버튼 모드
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: 640, height: 480 } })
+  .then(stream => {
+    $("video").srcObject = stream;
+    setInterval(() => {
+      if (ws.readyState !== 1) return;
+      ctx.drawImage($("video"), 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(b => b && ws.send(b), "image/jpeg", 0.6);
+    }, 125);  // ~8fps - 서버가 바쁘면 알아서 드롭
+  })
+  .catch(() => {
+    $("videoWrap").style.display = "none";
+    $("sealPad").classList.add("show");
+    $("status").textContent = "카메라 없음 - 인 버튼으로 입력하세요";
+  });
+
+// 인 버튼 패드 (폰 터치/카메라 없는 쪽)
+SEALS.forEach((name, i) => {
+  const b = document.createElement("button");
+  b.textContent = name;
+  b.onclick = () => ws.readyState === 1 && ws.send(JSON.stringify({ type: "seal", idx: i }));
+  $("sealPad").appendChild(b);
+});
+$("btnPad").onclick = () => $("sealPad").classList.toggle("show");
+$("btnRestart").onclick = () => ws.send(JSON.stringify({ type: "restart" }));
+$("btnMode").onclick = () => {
+  mode = mode % 3 + 1;
+  $("btnMode").textContent = "표시: " + mode + " " + ["(결과만)", "(상대 진행)", "(진행+예고)"][mode - 1];
+};
+// PC 키보드 폴백
+document.addEventListener("keydown", e => {
+  const i = KEYS.indexOf(e.key);
+  if (i >= 0 && ws.readyState === 1) ws.send(JSON.stringify({ type: "seal", idx: i }));
+});
+</script>
+</body>
+</html>
