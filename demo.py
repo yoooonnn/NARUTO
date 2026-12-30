@@ -17,7 +17,6 @@ import numpy as np
 from effects.clone import apply_clone
 from effects.fire import FIRE_DURATION_SEC, FireEffect, MouthLocator
 from effects.segment import YoloSegmenter
-from hand_seal.image_model import ensure_image_model
 from hand_seal.seals import DISPLAY_NAMES
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import AutoConfirmer
@@ -48,13 +47,11 @@ def main():
         mouth = MouthLocator()
     else:
         # 카메라 인식에만 필요한 무거운 의존성 - keys 모드는 인 분류 모델 없이 돈다
-        from ultralytics import YOLO
-        from hand_seal.hand_crop import HandCropper
-        from hand_seal.pose import HandPoseDetector, hands_bbox
-        image_clf = YOLO(ensure_image_model())  # 없으면 GitHub Release에서 자동 다운로드
+        from hand_seal.image_model import SealRecognizer
+        from hand_seal.pose import HandPoseDetector
+        recognizer = SealRecognizer()
         detector = HandPoseDetector()
-        cropper = HandCropper()
-        mouth = MouthLocator(model=cropper._model)  # 같은 yolov8n-pose를 두 번 불러오지 않게 공유
+        mouth = MouthLocator(model=recognizer.cropper._model)  # 같은 yolov8n-pose를 두 번 불러오지 않게 공유
         confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
 
     font = load_font()
@@ -121,11 +118,7 @@ def main():
                 result = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 detector.draw(frame, result)
 
-                box = hands_bbox(result, frame.shape[1], frame.shape[0]) or cropper.crop_box(clean_frame)
-                crop = clean_frame[box[1]:box[3], box[0]:box[2]] if box else clean_frame
-                r = image_clf.predict(crop, verbose=False)[0]
-                raw_label = int(r.names[r.probs.top1])
-                confidence = float(r.probs.top1conf)
+                raw_label, confidence = recognizer.recognize(clean_frame, result)
                 status_text = f"{DISPLAY_NAMES[raw_label]} ({confidence:.2f})"
 
                 confirmed = confirmer.update(raw_label, confidence, now)

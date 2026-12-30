@@ -22,13 +22,11 @@ import numpy as np
 from battle.net import host, join
 from battle.state import BattleState
 from hand_seal.seals import DISPLAY_NAMES
-from hand_seal.image_model import ensure_image_model
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import AutoConfirmer
 from jutsu.jutsu_list import JUTSU
 from jutsu.tracker import SealSequenceTracker, match
 
-IMAGE_MODEL_PATH = "models/yolo/train/weights/best.pt"
 CONFIDENCE_THRESHOLD = 0.6
 HOLD_SEC = 0.6
 IDLE_RESET_SEC = 3.0
@@ -78,12 +76,10 @@ def main():
 
     if not keys_mode:
         # 카메라 모드에서만 필요한 무거운 의존성 - keys 모드는 모델 없이도 돈다
-        from ultralytics import YOLO
-        from hand_seal.hand_crop import HandCropper
-        from hand_seal.pose import HandPoseDetector, hands_bbox
-        image_clf = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
+        from hand_seal.image_model import SealRecognizer
+        from hand_seal.pose import HandPoseDetector
+        recognizer = SealRecognizer()
         detector = HandPoseDetector()
-        cropper = HandCropper()
         cap = cv2.VideoCapture(cam_index)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
@@ -139,11 +135,7 @@ def main():
                 clean_frame = frame.copy()  # collect.py와 같은 입력 분포 유지
                 result = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 detector.draw(frame, result)
-                box = hands_bbox(result, frame.shape[1], frame.shape[0]) or cropper.crop_box(clean_frame)
-                crop = clean_frame[box[1]:box[3], box[0]:box[2]] if box else clean_frame
-                r = image_clf.predict(crop, verbose=False)[0]
-                raw_label = int(r.names[r.probs.top1])
-                confidence = float(r.probs.top1conf)
+                raw_label, confidence = recognizer.recognize(clean_frame, result)
                 raw_text = f"{DISPLAY_NAMES[raw_label]} ({confidence:.2f})"
             h, w = frame.shape[:2]
             now = time.time()

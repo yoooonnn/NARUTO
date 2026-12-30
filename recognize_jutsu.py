@@ -4,41 +4,29 @@ import time
 
 import cv2
 import joblib
-from ultralytics import YOLO
 
 from effects.clone import apply_clone
 from effects.segment import YoloSegmenter
-from hand_seal.hand_crop import HandCropper
-from hand_seal.image_model import ensure_image_model
-from hand_seal.pose import HandPoseDetector, hands_bbox, world_landmarks_to_feature
+from hand_seal.image_model import SealRecognizer
+from hand_seal.pose import HandPoseDetector, world_landmarks_to_feature
 from hand_seal.seals import DISPLAY_NAMES, UNKNOWN_LABEL
 from hand_seal.text import load_font, put_text_kr
-from jutsu.jutsu_list import JUTSU
+from jutsu.jutsu_list import EFFECT, JUTSU
 from jutsu.tracker import SealSequenceTracker, match
+from recognize import WORLD_BOTH_MODEL_PATH, WORLD_MODEL_PATH, predict_world
 
-WORLD_MODEL_PATH = "models/knn.pkl"
-WORLD_BOTH_MODEL_PATH = "models/knn_both.pkl"
-IMAGE_MODEL_PATH = "models/yolo/train/weights/best.pt"
 CAST_DISPLAY_SEC = 1.5
-CLONE_JUTSU_NAME = "분신술"
 CLONE_OFFSETS = (-420, 0, 420)
 CLONE_DISPLAY_SEC = 4.0  # 분신 효과는 "발동" 문구보다 더 오래 유지
-
-
-def _predict_world(clf, feature):
-    proba = clf.predict_proba([feature])[0]
-    label = int(proba.argmax())
-    return f"{DISPLAY_NAMES[label]} ({proba[label]:.2f})"
 
 
 def main():
     world_clf = joblib.load(WORLD_MODEL_PATH)
     world_both_clf = joblib.load(WORLD_BOTH_MODEL_PATH)
-    image_clf = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
+    recognizer = SealRecognizer()
     clone_seg = YoloSegmenter()
 
     detector = HandPoseDetector()
-    cropper = HandCropper()
     font = load_font()
     tracker = SealSequenceTracker()
     cap = cv2.VideoCapture(0)
@@ -63,14 +51,11 @@ def main():
             world_pred, world_both_pred = "-", "-"
             if result.hand_landmarks:
                 feature = world_landmarks_to_feature(result)
-                world_pred = _predict_world(world_clf, feature)
-                world_both_pred = _predict_world(world_both_clf, feature)
+                world_pred = predict_world(world_clf, feature)
+                world_both_pred = predict_world(world_both_clf, feature)
 
-            box = hands_bbox(result, frame.shape[1], frame.shape[0]) or cropper.crop_box(clean_frame)
-            crop = clean_frame[box[1]:box[3], box[0]:box[2]] if box else clean_frame
-            r = image_clf.predict(crop, verbose=False)[0]
-            label = int(r.names[r.probs.top1])
-            image_pred = f"{DISPLAY_NAMES[label]} ({float(r.probs.top1conf):.2f})"
+            label, confidence = recognizer.recognize(clean_frame, result)
+            image_pred = f"{DISPLAY_NAMES[label]} ({confidence:.2f})"
             tracker.update(label if label != UNKNOWN_LABEL else None)
 
             # 분신술 발동 시 clone_until까지 분신 효과 합성 (세그멘테이션 비용 아끼려 필요할 때만 실행)
@@ -98,7 +83,7 @@ def main():
             elif key == 13:  # Enter
                 jutsu_name = match(tracker.sequence, JUTSU) or "실패"
                 cast_message, cast_until = jutsu_name, time.time() + CAST_DISPLAY_SEC
-                if jutsu_name == CLONE_JUTSU_NAME:
+                if EFFECT.get(jutsu_name) == "clone":
                     clone_until = time.time() + CLONE_DISPLAY_SEC
                 tracker.reset()
     finally:
