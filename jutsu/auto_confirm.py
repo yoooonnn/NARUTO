@@ -1,10 +1,14 @@
-"""demo.py 루프에 있던 시간 기반 자동 확정 로직을 분리한 상태머신. demo.py/battle.py 공용.
+"""demo.py 루프에 있던 시간 기반 자동 확정 로직을 분리한 상태머신. demo.py/battle.py/webapp.py 공용.
 시간(now)을 인자로 받아 테스트에서 가짜 시계를 쓸 수 있다."""
 from hand_seal.seals import UNKNOWN_LABEL
 
+CONFIDENCE_THRESHOLD = 0.6  # 이 미만이면 인 확정 안 함 (Unknown과 동일 취급)
+HOLD_SEC = 0.6  # 같은 인을 이 시간 이상 유지하면 자동 확정
+IDLE_RESET_SEC = 3.0  # 마지막으로 인을 맺은 후 이 시간 지나면 시퀀스 자동 리셋
+
 
 class AutoConfirmer:
-    def __init__(self, hold_sec=0.6, conf_threshold=0.6):
+    def __init__(self, hold_sec=HOLD_SEC, conf_threshold=CONFIDENCE_THRESHOLD):
         self.hold_sec = hold_sec
         self.conf_threshold = conf_threshold
         self._hold_label = None

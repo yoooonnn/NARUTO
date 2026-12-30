@@ -33,3 +33,9 @@ def is_valid_prefix(sequence, jutsu_dict):
     """sequence가 등록된 술법 중 하나라도의 앞부분과 일치하는지."""
     seq = tuple(sequence)
     return any(jutsu[:len(seq)] == seq for jutsu in jutsu_dict)
+
+
+def is_imminent(sequence, jutsu_dict):
+    """sequence가 어떤 술법의 '마지막 인 하나 전'까지 왔는지 (상대 술법 임박 예고용)."""
+    seq = tuple(sequence)
+    return bool(seq) and any(jutsu[:-1] == seq for jutsu in jutsu_dict)

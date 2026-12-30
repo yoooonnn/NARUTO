@@ -12,47 +12,29 @@ ponytail: 프레임을 서버로 올리는 씬클라이언트 구조는 플레�
 """
 import asyncio
 import json
-import threading
 import time
 
 import cv2
 import numpy as np
 from aiohttp import WSMsgType, web
-from ultralytics import YOLO
 
 from battle.state import BattleState
-from hand_seal.hand_crop import HandCropper
-from hand_seal.pose import HandPoseDetector, hands_bbox
-from hand_seal.seals import DISPLAY_NAMES
-from hand_seal.image_model import ensure_image_model
-from jutsu.auto_confirm import AutoConfirmer
+from hand_seal.image_model import SealRecognizer
+from hand_seal.pose import HandPoseDetector
+from hand_seal.seals import DISPLAY_NAMES, short_name
+from jutsu.auto_confirm import IDLE_RESET_SEC, AutoConfirmer
 from jutsu.jutsu_list import JUTSU
-from jutsu.tracker import SealSequenceTracker, match
+from jutsu.tracker import SealSequenceTracker, is_imminent, match
 
-IMAGE_MODEL_PATH = "models/yolo/train/weights/best.pt"
-CONFIDENCE_THRESHOLD = 0.6
-HOLD_SEC = 0.6
-IDLE_RESET_SEC = 3.0
 CAST_DISPLAY_SEC = 2.0
 PORT = 8000
-
-_predict_lock = threading.Lock()  # YOLO predict는 스레드 안전 보장이 없어 직렬화
-
-
-def _short(i):
-    return DISPLAY_NAMES[i].split(" ")[0]
-
-
-def _imminent(seq):
-    s = tuple(seq)
-    return bool(s) and any(len(s) == len(j) - 1 and j[:len(s)] == s for j in JUTSU)
 
 
 class Player:
     def __init__(self, ws):
         self.ws = ws
         self.detector = HandPoseDetector()  # mediapipe는 플레이어별 인스턴스 (busy로 직렬 처리)
-        self.confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
+        self.confirmer = AutoConfirmer()
         self.tracker = SealSequenceTracker()
         self.label_text = "-"
         self.last_confirm_at = time.time()
@@ -61,8 +43,7 @@ class Player:
 
 class Game:
     def __init__(self):
-        self.model = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
-        self.cropper = HandCropper()
+        self.recognizer = SealRecognizer()
         self.state = BattleState()
         self.players = {}  # idx(0/1) -> Player
         self.last_cast = None  # (player_idx, jutsu_name, at)
@@ -82,12 +63,7 @@ def process_frame(game, player, data):
         return None
     frame = cv2.flip(img, 1)  # collect.py 학습 분포와 같은 미러 방향
     result = player.detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    box = hands_bbox(result, frame.shape[1], frame.shape[0]) or game.cropper.crop_box(frame)
-    crop = frame[box[1]:box[3], box[0]:box[2]] if box else frame
-    with _predict_lock:
-        r = game.model.predict(crop, verbose=False)[0]
-    raw = int(r.names[r.probs.top1])
-    conf = float(r.probs.top1conf)
+    raw, conf = game.recognizer.recognize(frame, result)
     player.label_text = f"{DISPLAY_NAMES[raw]} ({conf:.2f})"
     return player.confirmer.update(raw, conf, time.time())
 
@@ -103,9 +79,9 @@ def view_for(game, idx):
         "type": "state",
         "you": idx,
         "label": p.label_text,
-        "my_seq": [_short(i) for i in p.tracker.sequence],
-        "opp_seq": [_short(i) for i in opp.tracker.sequence] if opp else [],
-        "opp_imminent": _imminent(opp.tracker.sequence) if opp else False,
+        "my_seq": [short_name(i) for i in p.tracker.sequence],
+        "opp_seq": [short_name(i) for i in opp.tracker.sequence] if opp else [],
+        "opp_imminent": is_imminent(opp.tracker.sequence, JUTSU) if opp else False,
         "hp": game.state.hp,
         "max_hp": game.state.max_hp,
         "winner": game.state.winner,

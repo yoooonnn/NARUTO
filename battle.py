@@ -21,31 +21,14 @@ import numpy as np
 
 from battle.net import host, join
 from battle.state import BattleState
-from hand_seal.seals import DISPLAY_NAMES
-from hand_seal.image_model import ensure_image_model
+from hand_seal.seals import DISPLAY_NAMES, KEY_TO_SEAL, SEAL_KEYS, short_name
 from hand_seal.text import load_font, put_text_kr
-from jutsu.auto_confirm import AutoConfirmer
+from jutsu.auto_confirm import IDLE_RESET_SEC, AutoConfirmer
 from jutsu.jutsu_list import JUTSU
-from jutsu.tracker import SealSequenceTracker, match
+from jutsu.tracker import SealSequenceTracker, is_imminent, match
 
-IMAGE_MODEL_PATH = "models/yolo/train/weights/best.pt"
-CONFIDENCE_THRESHOLD = 0.6
-HOLD_SEC = 0.6
-IDLE_RESET_SEC = 3.0
 CAST_DISPLAY_SEC = 2.0
 MODE_NAMES = {1: "1: 결과만", 2: "2: 상대 진행 표시", 3: "3: 진행 표시 + 예고"}
-SEAL_KEYS = "qwertyuiopas"  # --keys 모드: 인덱스 0~11 인 입력
-KEY_TO_SEAL = {ord(c): i for i, c in enumerate(SEAL_KEYS)}
-
-
-def _short(i):
-    return DISPLAY_NAMES[i].split(" ")[0]
-
-
-def _imminent(opp_seq):
-    """상대 시퀀스가 어떤 술법의 '마지막 인 하나 전'까지 왔는가."""
-    s = tuple(opp_seq)
-    return bool(s) and any(len(s) == len(j) - 1 and j[:len(s)] == s for j in JUTSU)
 
 
 def _hp_bar(frame, x, y, w, hp, max_hp, color, label, font):
@@ -78,12 +61,10 @@ def main():
 
     if not keys_mode:
         # 카메라 모드에서만 필요한 무거운 의존성 - keys 모드는 모델 없이도 돈다
-        from ultralytics import YOLO
-        from hand_seal.hand_crop import HandCropper
-        from hand_seal.pose import HandPoseDetector, hands_bbox
-        image_clf = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
+        from hand_seal.image_model import SealRecognizer
+        from hand_seal.pose import HandPoseDetector
+        recognizer = SealRecognizer()
         detector = HandPoseDetector()
-        cropper = HandCropper()
         cap = cv2.VideoCapture(cam_index)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
@@ -93,7 +74,7 @@ def main():
     font = load_font()
     state = BattleState()
     tracker = SealSequenceTracker()
-    confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
+    confirmer = AutoConfirmer()
 
     display_mode = 3  # 플레이테스트에서 1/2/3 바꿔가며 비교 (docs/fun-validation.md)
     opp_seq = []
@@ -139,11 +120,7 @@ def main():
                 clean_frame = frame.copy()  # collect.py와 같은 입력 분포 유지
                 result = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 detector.draw(frame, result)
-                box = hands_bbox(result, frame.shape[1], frame.shape[0]) or cropper.crop_box(clean_frame)
-                crop = clean_frame[box[1]:box[3], box[0]:box[2]] if box else clean_frame
-                r = image_clf.predict(crop, verbose=False)[0]
-                raw_label = int(r.names[r.probs.top1])
-                confidence = float(r.probs.top1conf)
+                raw_label, confidence = recognizer.recognize(clean_frame, result)
                 raw_text = f"{DISPLAY_NAMES[raw_label]} ({confidence:.2f})"
             h, w = frame.shape[:2]
             now = time.time()
@@ -195,12 +172,12 @@ def main():
             frame = _hp_bar(frame, 20, 46, 400, state.hp[me], state.max_hp, (0, 200, 0), "나", font)
             frame = _hp_bar(frame, w - 420, 46, 400, state.hp[op], state.max_hp, (0, 0, 220), "상대", font)
             frame = put_text_kr(frame, raw_text, (20, 84), font, (0, 255, 255))
-            frame = put_text_kr(frame, "내 인: " + " > ".join(_short(i) for i in tracker.sequence),
+            frame = put_text_kr(frame, "내 인: " + " > ".join(short_name(i) for i in tracker.sequence),
                                 (20, 124), font, (255, 255, 0))
             if display_mode >= 2 and opp_seq:
-                frame = put_text_kr(frame, "상대 인: " + " > ".join(_short(i) for i in opp_seq),
+                frame = put_text_kr(frame, "상대 인: " + " > ".join(short_name(i) for i in opp_seq),
                                     (w - 420, 84), font, (0, 160, 255))
-            if display_mode == 3 and _imminent(opp_seq):
+            if display_mode == 3 and is_imminent(opp_seq, JUTSU):
                 frame = put_text_kr(frame, "!! 상대 술법 임박 !!", (w - 420, 124), font, (0, 0, 255))
             if now < cast_until:
                 frame = put_text_kr(frame, cast_msg, (20, 170), font, (0, 0, 255))
@@ -211,7 +188,7 @@ def main():
                 frame = put_text_kr(frame, text + "  (호스트가 n 누르면 재대결)",
                                     (w // 2 - 220, h // 2 - 30), font, (0, 215, 255))
             if keys_mode:
-                legend = "  ".join(f"{c}={_short(i)}" for i, c in enumerate(SEAL_KEYS))
+                legend = "  ".join(f"{c}={short_name(i)}" for i, c in enumerate(SEAL_KEYS))
                 frame = put_text_kr(frame, legend, (20, h - 90), font, (180, 180, 180))
             frame = put_text_kr(frame, f"표시 모드 {MODE_NAMES[display_mode]}", (20, h - 50), font, (200, 200, 200))
 

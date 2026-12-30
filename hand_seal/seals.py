@@ -23,3 +23,11 @@ SEAL_INDEX = {
 # 술법 시퀀스 매핑에 그대로 쓰므로 손대지 않고, 표시 전용으로 하나 더 뒤에 붙임.
 UNKNOWN_LABEL = len(SEAL_NAMES)
 DISPLAY_NAMES = SEAL_NAMES + ["Unknown (인 아님)"]
+
+SEAL_KEYS = "qwertyuiopas"  # 키보드 인 입력(--keys): 인덱스 0~11. web/index.html의 KEYS와 동일
+KEY_TO_SEAL = {ord(c): i for i, c in enumerate(SEAL_KEYS)}
+
+
+def short_name(i):
+    """화면 표시용 짧은 이름. 예: 0 -> "子(자)"."""
+    return DISPLAY_NAMES[i].split(" ")[0]

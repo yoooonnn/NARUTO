@@ -71,20 +71,14 @@ class HandPoseDetector:
         return result
 
     def draw(self, frame_bgr, result):
-        return draw_hands(frame_bgr, result)
-
-
-def draw_hands(frame_bgr, result):
-    """result: .hand_landmarks/.handedness가 있는 어떤 객체든 (HandLandmarkerResult 아니어도 됨)."""
-    h, w = frame_bgr.shape[:2]
-    for hand, handedness in zip(result.hand_landmarks, result.handedness):
-        color = _HAND_COLORS[handedness[0].category_name]
-        pts = [(int(p.x * w), int(p.y * h)) for p in hand]
-        for a, b in HAND_CONNECTIONS:
-            cv2.line(frame_bgr, pts[a], pts[b], color, 2)
-        for x, y in pts:
-            cv2.circle(frame_bgr, (x, y), 3, color, -1)
-    return frame_bgr
+        h, w = frame_bgr.shape[:2]
+        for hand, handedness in zip(result.hand_landmarks, result.handedness):
+            color = _HAND_COLORS[handedness[0].category_name]
+            pts = [(int(p.x * w), int(p.y * h)) for p in hand]
+            for a, b in HAND_CONNECTIONS:
+                cv2.line(frame_bgr, pts[a], pts[b], color, 2)
+            for x, y in pts:
+                cv2.circle(frame_bgr, (x, y), 3, color, -1)
 
 
 def _normalize(hand):
