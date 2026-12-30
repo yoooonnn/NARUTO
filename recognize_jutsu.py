@@ -9,7 +9,7 @@ from effects.clone import apply_clone
 from effects.segment import YoloSegmenter
 from hand_seal.image_model import SealRecognizer
 from hand_seal.pose import HandPoseDetector, world_landmarks_to_feature
-from hand_seal.seals import DISPLAY_NAMES, UNKNOWN_LABEL
+from hand_seal.seals import DISPLAY_NAMES, UNKNOWN_LABEL, short_name
 from hand_seal.text import load_font, put_text_kr
 from jutsu.jutsu_list import EFFECT, JUTSU
 from jutsu.tracker import SealSequenceTracker, match
@@ -67,7 +67,7 @@ def main():
             frame = put_text_kr(frame, f"(2) landmark-전체: {world_pred}", (20, 60), font, (255, 255, 0))
             frame = put_text_kr(frame, f"(3) landmark-양손만: {world_both_pred}", (20, 100), font, (255, 0, 255))
 
-            seq_text = " > ".join(DISPLAY_NAMES[i].split(" ")[0] for i in tracker.sequence)
+            seq_text = " > ".join(short_name(i) for i in tracker.sequence)
             frame = put_text_kr(frame, seq_text, (20, 140), font, (255, 255, 0))
             frame = put_text_kr(frame, "스페이스바 = (1) 기준 인 확정, 엔터 = 술법 발동", (20, 180), font, (200, 200, 200))
 

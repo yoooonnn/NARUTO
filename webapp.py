@@ -21,32 +21,20 @@ from aiohttp import WSMsgType, web
 from battle.state import BattleState
 from hand_seal.image_model import SealRecognizer
 from hand_seal.pose import HandPoseDetector
-from hand_seal.seals import DISPLAY_NAMES
-from jutsu.auto_confirm import AutoConfirmer
+from hand_seal.seals import DISPLAY_NAMES, short_name
+from jutsu.auto_confirm import IDLE_RESET_SEC, AutoConfirmer
 from jutsu.jutsu_list import JUTSU
-from jutsu.tracker import SealSequenceTracker, match
+from jutsu.tracker import SealSequenceTracker, is_imminent, match
 
-CONFIDENCE_THRESHOLD = 0.6
-HOLD_SEC = 0.6
-IDLE_RESET_SEC = 3.0
 CAST_DISPLAY_SEC = 2.0
 PORT = 8000
-
-
-def _short(i):
-    return DISPLAY_NAMES[i].split(" ")[0]
-
-
-def _imminent(seq):
-    s = tuple(seq)
-    return bool(s) and any(len(s) == len(j) - 1 and j[:len(s)] == s for j in JUTSU)
 
 
 class Player:
     def __init__(self, ws):
         self.ws = ws
         self.detector = HandPoseDetector()  # mediapipe는 플레이어별 인스턴스 (busy로 직렬 처리)
-        self.confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
+        self.confirmer = AutoConfirmer()
         self.tracker = SealSequenceTracker()
         self.label_text = "-"
         self.last_confirm_at = time.time()
@@ -91,9 +79,9 @@ def view_for(game, idx):
         "type": "state",
         "you": idx,
         "label": p.label_text,
-        "my_seq": [_short(i) for i in p.tracker.sequence],
-        "opp_seq": [_short(i) for i in opp.tracker.sequence] if opp else [],
-        "opp_imminent": _imminent(opp.tracker.sequence) if opp else False,
+        "my_seq": [short_name(i) for i in p.tracker.sequence],
+        "opp_seq": [short_name(i) for i in opp.tracker.sequence] if opp else [],
+        "opp_imminent": is_imminent(opp.tracker.sequence, JUTSU) if opp else False,
         "hp": game.state.hp,
         "max_hp": game.state.max_hp,
         "winner": game.state.winner,
