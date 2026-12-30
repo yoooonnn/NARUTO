@@ -24,6 +24,7 @@ from battle.state import BattleState
 from hand_seal.hand_crop import HandCropper
 from hand_seal.pose import HandPoseDetector, hands_bbox
 from hand_seal.seals import DISPLAY_NAMES
+from hand_seal.image_model import ensure_image_model
 from jutsu.auto_confirm import AutoConfirmer
 from jutsu.jutsu_list import JUTSU
 from jutsu.tracker import SealSequenceTracker, match
@@ -60,7 +61,7 @@ class Player:
 
 class Game:
     def __init__(self):
-        self.model = YOLO(IMAGE_MODEL_PATH)
+        self.model = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
         self.cropper = HandCropper()
         self.state = BattleState()
         self.players = {}  # idx(0/1) -> Player
