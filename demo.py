@@ -17,13 +17,13 @@ import numpy as np
 from effects.clone import apply_clone
 from effects.fire import FIRE_DURATION_SEC, FireEffect, MouthLocator
 from effects.segment import YoloSegmenter
+from hand_seal.image_model import ensure_image_model
 from hand_seal.seals import DISPLAY_NAMES
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import AutoConfirmer
 from jutsu.jutsu_list import EFFECT, JUTSU
 from jutsu.tracker import SealSequenceTracker, match
 
-IMAGE_MODEL_PATH = "models/yolo/train/weights/best.pt"
 CONFIDENCE_THRESHOLD = 0.6  # 이 미만이면 인 확정 안 함 (Unknown과 동일 취급)
 HOLD_SEC = 0.6  # 같은 인을 이 시간 이상 유지하면 자동 확정
 IDLE_RESET_SEC = 3.0  # 마지막으로 인을 맺은 후 이 시간 지나면 시퀀스 자동 리셋
@@ -34,7 +34,7 @@ CLONE_DISPLAY_SEC = 4.0  # 분신 효과는 "발동" 문구보다 더 오래 유
 EFFECT_SEC = {"clone": CLONE_DISPLAY_SEC, "fireball": FIRE_DURATION_SEC}
 SEAL_KEYS = "qwertyuiopas"  # battle.py와 동일 - --keys 모드: 인덱스 0~11 인 입력
 KEY_TO_SEAL = {ord(c): i for i, c in enumerate(SEAL_KEYS)}
-BACKSPACE = 8
+BACKSPACE_KEYS = (8, 127)  # Windows/Linux = 8, macOS의 delete 키 = 127
 
 
 def main():
@@ -51,7 +51,7 @@ def main():
         from ultralytics import YOLO
         from hand_seal.hand_crop import HandCropper
         from hand_seal.pose import HandPoseDetector, hands_bbox
-        image_clf = YOLO(IMAGE_MODEL_PATH)
+        image_clf = YOLO(ensure_image_model())  # 없으면 GitHub Release에서 자동 다운로드
         detector = HandPoseDetector()
         cropper = HandCropper()
         mouth = MouthLocator(model=cropper._model)  # 같은 yolov8n-pose를 두 번 불러오지 않게 공유
@@ -162,7 +162,7 @@ def main():
             key = cv2.waitKey(1) & 0xFF
             if key == 27:  # ESC
                 break
-            if key == BACKSPACE or (key == ord("r") and not keys_mode):
+            if key in BACKSPACE_KEYS or (key == ord("r") and not keys_mode):
                 tracker.reset()
             elif keys_mode and key in KEY_TO_SEAL:
                 confirm_seal(KEY_TO_SEAL[key], time.time())

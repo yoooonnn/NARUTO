@@ -34,18 +34,25 @@ data/             # 실행 시 생성됨 (git에는 없음)
 
 ## 사용법
 
-### 환경 (Windows + NVIDIA GPU, uv)
+### 환경 (uv, Windows / macOS 공통)
 
 ```bash
 uv venv --python 3.12 .venv
-uv pip install --python .venv torch torchvision --torch-backend=auto   # GPU에 맞는 CUDA 빌드 자동 선택 (먼저!)
+uv pip install --python .venv torch torchvision --torch-backend=auto   # 이 PC에 맞는 torch 자동 선택 (먼저!)
 uv pip install --python .venv -r requirements.txt
-.venv\Scripts\python -c "import torch; print(torch.cuda.is_available())"   # True여야 GPU 사용
 ```
 
-torch를 requirements.txt보다 먼저 설치해야 ultralytics가 CPU용 torch를 끌어오지 않는다.
-모델 파일은 git에 없으니 따로 복사: `best.pt` -> `models/yolo/train/weights/`, `yolov8n-pose.pt`·`yolov8n-seg.pt` -> 프로젝트 루트.
-`hand_seal/hand_landmarker.task`는 첫 실행 때 자동으로 내려받는다. 이하 `python`은 `.venv\Scripts\python`(또는 venv 활성화 후 `python`).
+- torch를 requirements.txt보다 먼저 설치해야 ultralytics가 엉뚱한 torch를 끌어오지 않는다.
+  Windows + NVIDIA면 CUDA 빌드가 깔린다: `.venv\Scripts\python -c "import torch; print(torch.cuda.is_available())"` -> True.
+  macOS는 GPU 가속 없이 CPU로 돈다(느리지만 동작).
+- requirements.txt는 테스트를 통과한 버전으로 고정돼 있다. mediapipe 1.5.0은 Intel Mac용 빌드가 없어서 Apple Silicon Mac만 지원.
+- 모델 파일은 git에 없지만 직접 복사할 필요 없다: `best.pt`는 첫 실행 때
+  [GitHub Release model-v1](https://github.com/yoooonnn/NARUTO/releases/tag/model-v1)에서
+  `models/yolo/train/weights/`로 자동 다운로드(`hand_seal/image_model.py`, 현재 demo.py만 사용),
+  `yolov8n-pose.pt`·`yolov8n-seg.pt`는 ultralytics가, `hand_seal/hand_landmarker.task`는 pose.py가 자동으로 받는다.
+  직접 학습한 best.pt가 그 위치에 있으면 그걸 쓴다.
+- 이하 `python`은 Windows `.venv\Scripts\python`, macOS `.venv/bin/python` (또는 venv 활성화 후 `python`).
+- macOS는 처음 실행할 때 터미널 앱에 카메라 권한을 허용해야 한다 (시스템 설정 > 개인정보 보호 및 보안 > 카메라).
 
 ### 실행
 
@@ -63,7 +70,7 @@ python demo.py --keys       # 인을 키보드로 입력 (카메라 화면은 �
 ```
 
 `--keys` 모드 키: q=자 w=축 e=인 r=묘 t=진 y=사 u=오 i=미 o=신 p=유 a=술 s=해 (battle.py와 동일),
-Backspace=리셋, ESC=종료. 분신술 = `i y e`, 호화구 = `y i o s u e`.
+Backspace(macOS는 delete)=리셋, ESC=종료. 분신술 = `i y e`, 호화구 = `y i o s u e`.
 키가 안 먹으면 한/영 키로 영문 입력 상태인지 확인한다. 마지막 인 후 3초가 지나면 시퀀스가 자동 리셋된다.
 
 ### 이펙트 추가/조정
