@@ -1,0 +1,7 @@
+name,folder,anchor,blend,duration_sec,scale
+fireball,fire,mouth,add,2.5,1.7
+chidori,chidori,hands,add,2.0,1.7
+phoenix_fire,phoenix_fire,mouth,add,2.5,2.5
+summon_smoke,summon_smoke,bottom,alpha,1.5,1.2
+mud_wall,mud_wall,bottom,alpha,2.5,1.2
+water_shark,water_shark,hands,alpha,2.0,2.5

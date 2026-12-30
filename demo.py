@@ -1,11 +1,12 @@
 """수동 확인 없이, 인을 HOLD_SEC 이상 유지하면 자동으로 시퀀스에 확정 -> 매칭되면 자동 발동.
-발동한 술법의 이펙트는 jutsu_list.csv의 effect 열로 정한다 (clone = 분신, fireball = 입에서 불).
+발동한 술법의 이펙트는 jutsu_list.csv의 effect 열로 정한다 (clone = 분신, 나머지는 effects/effects.csv의 이름).
 
 실행:  python demo.py           # 카메라로 인 인식
        python demo.py --keys    # 키보드로 인 입력 (카메라 화면은 그대로, 못 읽으면 검은 화면)
 
 --keys 모드 인 입력: q=자 w=축 e=인 r=묘 t=진 y=사 u=오 i=미 o=신 p=유 a=술 s=해
   (분신술 = i y e, 호화구 = y i o s u e)
+  1~9 = 인 없이 이펙트 미리보기 (화면 아래 안내 순서)
 공통 키: Backspace = 시퀀스 리셋 (카메라 모드는 'r'도 리셋), ESC = 종료
 """
 import sys
@@ -15,8 +16,8 @@ import cv2
 import numpy as np
 
 from effects.clone import apply_clone
-from effects.fire import FIRE_DURATION_SEC, FireEffect, MouthLocator
 from effects.segment import YoloSegmenter
+from effects.sprite import BodyLocator, load_effects
 from hand_seal.seals import DISPLAY_NAMES, KEY_TO_SEAL, SEAL_KEYS, short_name
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import HOLD_SEC, IDLE_RESET_SEC, AutoConfirmer
@@ -26,27 +27,28 @@ from jutsu.tracker import SealSequenceTracker, match
 CAST_DISPLAY_SEC = 1.5
 CLONE_OFFSETS = (-420, 0, 420)
 CLONE_DISPLAY_SEC = 4.0  # 분신 효과는 "발동" 문구보다 더 오래 유지
-# jutsu_list.csv의 effect 열 값 -> 지속 시간. 여기 없는 값(none 등)은 이펙트 없음
-EFFECT_SEC = {"clone": CLONE_DISPLAY_SEC, "fireball": FIRE_DURATION_SEC}
 BACKSPACE_KEYS = (8, 127)  # Windows/Linux = 8, macOS의 delete 키 = 127
 
 
 def main():
     keys_mode = "--keys" in sys.argv[1:]
     clone_seg = YoloSegmenter()
-    fire = FireEffect()  # PNG는 여기서 한 번만 읽는다
-    unknown = {e for e in EFFECT.values() if e != "none" and e not in EFFECT_SEC}
+    sprites = load_effects()  # PNG는 여기서 한 번만 읽는다
+    # effect 이름 -> 지속 시간. 여기 없는 값(none 등)은 이펙트 없음
+    effect_sec = {"clone": CLONE_DISPLAY_SEC, **{name: s.duration_sec for name, s in sprites.items()}}
+    preview = dict(zip(map(ord, "123456789"), effect_sec))  # --keys 모드 미리보기 키 -> effect 이름
+    unknown = {e for e in EFFECT.values() if e != "none" and e not in effect_sec}
     if unknown:
-        print(f"경고: jutsu_list.csv의 effect 값 {sorted(unknown)}은(는) demo.py에 없어 이펙트 없이 발동됩니다.")
+        print(f"경고: jutsu_list.csv의 effect 값 {sorted(unknown)}은(는) effects.csv에 없어 이펙트 없이 발동됩니다.")
     if keys_mode:
-        mouth = MouthLocator()
+        body = BodyLocator()
     else:
         # 카메라 인식에만 필요한 무거운 의존성 - keys 모드는 인 분류 모델 없이 돈다
         from hand_seal.image_model import SealRecognizer
         from hand_seal.pose import HandPoseDetector
         recognizer = SealRecognizer()
         detector = HandPoseDetector()
-        mouth = MouthLocator(model=recognizer.cropper._model)  # 같은 yolov8n-pose를 두 번 불러오지 않게 공유
+        body = BodyLocator(model=recognizer.cropper._model)  # 같은 yolov8n-pose를 두 번 불러오지 않게 공유
         confirmer = AutoConfirmer()
 
     font = load_font()
@@ -65,7 +67,7 @@ def main():
         if effect not in effect_started:
             return None
         elapsed = now - effect_started[effect]
-        return elapsed if elapsed < EFFECT_SEC[effect] else None
+        return elapsed if elapsed < effect_sec[effect] else None
 
     def confirm_seal(seal, now):
         nonlocal cast_message, cast_until, last_confirm_at
@@ -76,7 +78,7 @@ def main():
         if jutsu_name:
             cast_message, cast_until = jutsu_name, now + CAST_DISPLAY_SEC
             effect = EFFECT.get(jutsu_name, "none")
-            if effect in EFFECT_SEC:
+            if effect in effect_sec:
                 effect_started[effect] = now
             tracker.reset()
             if not keys_mode:
@@ -127,10 +129,11 @@ def main():
                 mask = clone_seg.mask(clean_frame)
                 frame = apply_clone(frame, mask, CLONE_OFFSETS)
 
-            fire_elapsed = effect_elapsed("fireball", now)
-            if fire_elapsed is not None:  # pose 모델은 불이 켜진 동안만 돌린다
-                center, shoulder = mouth.locate(clean_frame)
-                frame = fire.draw(frame, center, shoulder, fire_elapsed)
+            active = [(s, t) for name, s in sprites.items() if (t := effect_elapsed(name, now)) is not None]
+            if any(s.needs_body for s, _ in active):  # pose 모델은 입/손 이펙트가 켜진 동안만 돌린다
+                body.locate(clean_frame)
+            for s, t in active:
+                frame = s.draw(frame, t, body)
 
             fps = 0.9 * fps + 0.1 / max(now - prev_t, 1e-6)  # 지수 이동평균 - 숫자가 덜 흔들림
             prev_t = now
@@ -145,6 +148,8 @@ def main():
             if keys_mode:
                 legend = "  ".join(f"{c}={short_name(i)}" for i, c in enumerate(SEAL_KEYS))
                 frame = put_text_kr(frame, legend + "   Backspace=리셋", (20, frame.shape[0] - 50), font, (180, 180, 180))
+                legend = "  ".join(f"{chr(k)}={name}" for k, name in preview.items())
+                frame = put_text_kr(frame, legend, (20, frame.shape[0] - 90), font, (180, 180, 180))
 
             cv2.imshow("demo", frame)
             key = cv2.waitKey(1) & 0xFF
@@ -154,6 +159,8 @@ def main():
                 tracker.reset()
             elif keys_mode and key in KEY_TO_SEAL:
                 confirm_seal(KEY_TO_SEAL[key], time.time())
+            elif keys_mode and key in preview:
+                effect_started[preview[key]] = time.time()
     finally:
         if cap is not None:
             cap.release()

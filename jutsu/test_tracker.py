@@ -1,4 +1,5 @@
 """Assert 기반 self-check. 실행: python -m jutsu.test_tracker (프로젝트 루트에서)"""
+from jutsu.jutsu_list import DAMAGE, JUTSU
 from jutsu.tracker import SealSequenceTracker, is_imminent, is_valid_prefix, match
 
 
@@ -48,6 +49,13 @@ def test_imminent_only_one_seal_before_completion():
     assert is_imminent([], jutsu) is False  # 아무 인도 안 맺었으면 예고 없음
 
 
+def test_every_jutsu_in_csv_is_castable():
+    # 인 순서가 같으면 dict에서 하나가 사라지고, 다른 술법의 앞부분이면 짧은 쪽이 먼저 발동돼 긴 쪽은 못 쓴다
+    assert len(JUTSU) == len(DAMAGE)
+    for a in JUTSU:
+        assert not any(a != b and b[:len(a)] == a for b in JUTSU), f"{JUTSU[a]}가 다른 술법을 막음"
+
+
 if __name__ == "__main__":
     test_confirm_requires_button_press()
     test_confirm_without_candidate_returns_none()
@@ -55,4 +63,5 @@ if __name__ == "__main__":
     test_reset_clears_sequence()
     test_match_and_prefix()
     test_imminent_only_one_seal_before_completion()
+    test_every_jutsu_in_csv_is_castable()
     print("ok")
