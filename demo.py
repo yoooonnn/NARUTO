@@ -1,5 +1,5 @@
 """수동 확인 없이, 인을 HOLD_SEC 이상 유지하면 자동으로 시퀀스에 확정 -> 매칭되면 자동 발동.
-분신술 발동 시 화면에 분신 효과.
+발동한 술법의 이펙트는 jutsu_list.csv의 effect 열로 정한다 (clone = 분신, fireball = 입에서 불).
 
 실행:  python demo.py           # 카메라로 인 인식
        python demo.py --keys    # 키보드로 인 입력 (카메라 화면은 그대로, 못 읽으면 검은 화면)
@@ -15,11 +15,12 @@ import cv2
 import numpy as np
 
 from effects.clone import apply_clone
+from effects.fire import FIRE_DURATION_SEC, FireEffect, MouthLocator
 from effects.segment import YoloSegmenter
 from hand_seal.seals import DISPLAY_NAMES
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import AutoConfirmer
-from jutsu.jutsu_list import JUTSU
+from jutsu.jutsu_list import EFFECT, JUTSU
 from jutsu.tracker import SealSequenceTracker, match
 
 IMAGE_MODEL_PATH = "models/yolo/train/weights/best.pt"
@@ -27,9 +28,10 @@ CONFIDENCE_THRESHOLD = 0.6  # 이 미만이면 인 확정 안 함 (Unknown과 �
 HOLD_SEC = 0.6  # 같은 인을 이 시간 이상 유지하면 자동 확정
 IDLE_RESET_SEC = 3.0  # 마지막으로 인을 맺은 후 이 시간 지나면 시퀀스 자동 리셋
 CAST_DISPLAY_SEC = 1.5
-CLONE_JUTSU_NAME = "분신술"
 CLONE_OFFSETS = (-420, 0, 420)
 CLONE_DISPLAY_SEC = 4.0  # 분신 효과는 "발동" 문구보다 더 오래 유지
+# jutsu_list.csv의 effect 열 값 -> 지속 시간. 여기 없는 값(none 등)은 이펙트 없음
+EFFECT_SEC = {"clone": CLONE_DISPLAY_SEC, "fireball": FIRE_DURATION_SEC}
 SEAL_KEYS = "qwertyuiopas"  # battle.py와 동일 - --keys 모드: 인덱스 0~11 인 입력
 KEY_TO_SEAL = {ord(c): i for i, c in enumerate(SEAL_KEYS)}
 BACKSPACE = 8
@@ -38,7 +40,13 @@ BACKSPACE = 8
 def main():
     keys_mode = "--keys" in sys.argv[1:]
     clone_seg = YoloSegmenter()
-    if not keys_mode:
+    fire = FireEffect()  # PNG는 여기서 한 번만 읽는다
+    unknown = {e for e in EFFECT.values() if e != "none" and e not in EFFECT_SEC}
+    if unknown:
+        print(f"경고: jutsu_list.csv의 effect 값 {sorted(unknown)}은(는) demo.py에 없어 이펙트 없이 발동됩니다.")
+    if keys_mode:
+        mouth = MouthLocator()
+    else:
         # 카메라 인식에만 필요한 무거운 의존성 - keys 모드는 인 분류 모델 없이 돈다
         from ultralytics import YOLO
         from hand_seal.hand_crop import HandCropper
@@ -46,6 +54,7 @@ def main():
         image_clf = YOLO(IMAGE_MODEL_PATH)
         detector = HandPoseDetector()
         cropper = HandCropper()
+        mouth = MouthLocator(model=cropper._model)  # 같은 yolov8n-pose를 두 번 불러오지 않게 공유
         confirmer = AutoConfirmer(HOLD_SEC, CONFIDENCE_THRESHOLD)
 
     font = load_font()
@@ -55,19 +64,28 @@ def main():
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 
     cast_message, cast_until = "", 0.0
-    clone_until = 0.0
+    effect_started = {}  # effect 이름 -> 발동 시각
     last_confirm_at = time.time()
+    fps, prev_t = 0.0, time.time()
+
+    def effect_elapsed(effect, now):
+        """effect가 지속 중이면 발동 후 경과 초, 아니면 None."""
+        if effect not in effect_started:
+            return None
+        elapsed = now - effect_started[effect]
+        return elapsed if elapsed < EFFECT_SEC[effect] else None
 
     def confirm_seal(seal, now):
-        nonlocal cast_message, cast_until, clone_until, last_confirm_at
+        nonlocal cast_message, cast_until, last_confirm_at
         tracker.update(seal)
         tracker.confirm()
         last_confirm_at = now
         jutsu_name = match(tracker.sequence, JUTSU)
         if jutsu_name:
             cast_message, cast_until = jutsu_name, now + CAST_DISPLAY_SEC
-            if jutsu_name == CLONE_JUTSU_NAME:
-                clone_until = now + CLONE_DISPLAY_SEC
+            effect = EFFECT.get(jutsu_name, "none")
+            if effect in EFFECT_SEC:
+                effect_started[effect] = now
             tracker.reset()
             if not keys_mode:
                 confirmer.block_reconfirm(now)  # 같은 포즈를 계속 들고 있어도 바로 재확정되지 않게
@@ -117,9 +135,18 @@ def main():
             if tracker.sequence and now - last_confirm_at >= IDLE_RESET_SEC:
                 tracker.reset()
 
-            if now < clone_until:
+            if effect_elapsed("clone", now) is not None:
                 mask = clone_seg.mask(clean_frame)
                 frame = apply_clone(frame, mask, CLONE_OFFSETS)
+
+            fire_elapsed = effect_elapsed("fireball", now)
+            if fire_elapsed is not None:  # pose 모델은 불이 켜진 동안만 돌린다
+                center, shoulder = mouth.locate(clean_frame)
+                frame = fire.draw(frame, center, shoulder, fire_elapsed)
+
+            fps = 0.9 * fps + 0.1 / max(now - prev_t, 1e-6)  # 지수 이동평균 - 숫자가 덜 흔들림
+            prev_t = now
+            cv2.putText(frame, f"FPS {fps:.0f}", (frame.shape[1] - 150, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
 
             frame = put_text_kr(frame, status_text, (20, 20), font, (0, 255, 255))
             seq_text = " > ".join(DISPLAY_NAMES[i].split(" ")[0] for i in tracker.sequence)
