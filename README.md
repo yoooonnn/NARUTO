@@ -29,7 +29,6 @@ stats.py          # 인별 수집 개수 확인
 train_knn.py      # data/world/*.csv -> models/knn.pkl, knn_both.pkl (landmark KNN)
 train_image.py    # data/images/ -> YOLO 이미지 분류 (models/yolo/train/weights/best.pt)
 recognize.py      # 모델 3개(이미지 / landmark 전체 / landmark 양손만) 예측 비교
-recognize_jutsu.py # recognize.py + 수동(스페이스/엔터) 술법 발동
 demo.py           # 자동(HOLD_SEC 유지) 확정 + 술법 발동 + 이펙트 (--keys = 키보드로 인 입력)
 battle.py         # PC 2인 LAN 대전 (host / join)
 webapp.py         # 폰/PC 브라우저 대전 서버 (인식은 서버에서)
@@ -72,7 +71,6 @@ python stats.py       # 인별 수집 개수 확인
 python train_knn.py   # landmark KNN 학습 -> models/knn.pkl ('both' 붙이면 knn_both.pkl)
 python train_image.py # YOLO 이미지 분류 학습 -> models/yolo/train/weights/best.pt
 python recognize.py         # 모델 3개 비교 (train_knn.py, train_knn.py both 먼저 실행 필요, ESC=종료)
-python recognize_jutsu.py   # 위 비교 + 수동 술법 발동 (스페이스=확정, 엔터=발동, ESC=종료)
 python demo.py              # 자동 확정 + 술법 발동 + 이펙트 ('r' 또는 Backspace=리셋, ESC=종료)
 python demo.py --keys       # 인을 키보드로 입력 (카메라 화면은 그대로, 못 읽으면 검은 화면)
 python battle.py host             # LAN 대전 방 열기 (먼저 실행, --keys / --cam N 가능)
