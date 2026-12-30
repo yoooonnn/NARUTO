@@ -48,7 +48,7 @@ uv pip install --python .venv -r requirements.txt
 - requirements.txt는 테스트를 통과한 버전으로 고정돼 있다. mediapipe 1.5.0은 Intel Mac용 빌드가 없어서 Apple Silicon Mac만 지원.
 - 모델 파일은 git에 없지만 직접 복사할 필요 없다: `best.pt`는 첫 실행 때
   [GitHub Release model-v1](https://github.com/yoooonnn/NARUTO/releases/tag/model-v1)에서
-  `models/yolo/train/weights/`로 자동 다운로드(`hand_seal/image_model.py`, 현재 demo.py만 사용),
+  `models/yolo/train/weights/`로 자동 다운로드(`hand_seal/image_model.py`, demo/battle/webapp/recognize/recognize_jutsu 공통),
   `yolov8n-pose.pt`·`yolov8n-seg.pt`는 ultralytics가, `hand_seal/hand_landmarker.task`는 pose.py가 자동으로 받는다.
   직접 학습한 best.pt가 그 위치에 있으면 그걸 쓴다.
 - 이하 `python`은 Windows `.venv\Scripts\python`, macOS `.venv/bin/python` (또는 venv 활성화 후 `python`).
@@ -57,7 +57,6 @@ uv pip install --python .venv -r requirements.txt
 ### 실행
 
 ```bash
-
 python collect.py <인 번호>   # 예: python collect.py 0  (0=子 쥐 ... 11=亥 돼지)
                               # ';' = 한 장 기록, '-' = 마지막 기록 삭제, ESC = 종료
 python stats.py       # 인별 수집 개수 확인

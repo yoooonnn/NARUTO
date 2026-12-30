@@ -6,6 +6,7 @@ import joblib
 from ultralytics import YOLO
 
 from hand_seal.hand_crop import HandCropper
+from hand_seal.image_model import ensure_image_model
 from hand_seal.pose import HandPoseDetector, hands_bbox, world_landmarks_to_feature
 from hand_seal.seals import DISPLAY_NAMES
 from hand_seal.text import load_font, put_text_kr
@@ -24,7 +25,7 @@ def _predict_world(clf, feature):
 def main():
     world_clf = joblib.load(WORLD_MODEL_PATH)
     world_both_clf = joblib.load(WORLD_BOTH_MODEL_PATH)
-    image_clf = YOLO(IMAGE_MODEL_PATH)
+    image_clf = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
 
     detector = HandPoseDetector()
     cropper = HandCropper()

@@ -22,6 +22,7 @@ import numpy as np
 from battle.net import host, join
 from battle.state import BattleState
 from hand_seal.seals import DISPLAY_NAMES
+from hand_seal.image_model import ensure_image_model
 from hand_seal.text import load_font, put_text_kr
 from jutsu.auto_confirm import AutoConfirmer
 from jutsu.jutsu_list import JUTSU
@@ -80,7 +81,7 @@ def main():
         from ultralytics import YOLO
         from hand_seal.hand_crop import HandCropper
         from hand_seal.pose import HandPoseDetector, hands_bbox
-        image_clf = YOLO(IMAGE_MODEL_PATH)
+        image_clf = YOLO(ensure_image_model(IMAGE_MODEL_PATH))  # 없으면 GitHub Release에서 자동 다운로드
         detector = HandPoseDetector()
         cropper = HandCropper()
         cap = cv2.VideoCapture(cam_index)
